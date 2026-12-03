@@ -69,48 +69,7 @@ function scanJobPage() {
                           url.includes("lever.co") ||
                           url.includes("onlinejobs.ph");
 
-  let debugInfo = "";
   if (!description) {
-    const debugElements = querySelectorAllAcrossFrames("*", document);
-    const matches = [];
-    const headerMatches = [];
-    
-    for (const el of debugElements) {
-      if (["HTML", "BODY", "MAIN", "SCRIPT", "STYLE"].includes(el.tagName)) continue;
-      
-      const text = el.textContent ? el.textContent.replace(/\s+/g, " ").trim() : "";
-      const textLower = text.toLowerCase();
-      
-      // Search for any element containing "microsourcing" or "pooling" case-insensitively
-      if ((textLower.includes("microsourcing") || textLower.includes("pooling")) && text.length < 3000) {
-        matches.push({
-          tag: el.tagName,
-          class: el.className,
-          id: el.id,
-          textSnippet: text.substring(0, 100)
-        });
-      }
-      
-      // Search for headings containing "about the job" or "job description"
-      if (textLower.length < 100 && (textLower.includes("about the job") || textLower.includes("job description"))) {
-        headerMatches.push({
-          tag: el.tagName,
-          class: el.className,
-          id: el.id,
-          text: text
-        });
-      }
-    }
-    
-    // Sort and limit results
-    matches.sort((a, b) => a.textSnippet.length - b.textSnippet.length);
-    headerMatches.sort((a, b) => a.text.length - b.text.length);
-    
-    debugInfo = "\n\n=== DEBUG INFO ===\n" + JSON.stringify({
-      descriptionElements: matches.slice(0, 15),
-      headingElements: headerMatches.slice(0, 15)
-    }, null, 2);
-
     if (isKnownPlatform) {
       title = "No active job selected";
       company = url.includes("linkedin.com") ? "LinkedIn" : 
@@ -137,7 +96,7 @@ function scanJobPage() {
   return {
     company: company ? company.trim() : "Unknown Company",
     title: title ? title.trim() : "Job Position",
-    description: (description ? cleanText(description) : "") + debugInfo,
+    description: description ? cleanText(description).slice(0, 8000) : "",
     url: url
   };
 }
@@ -451,7 +410,7 @@ function detectDescriptionFallback() {
   }
 
   // If no common container is large, extract whole body text
-  return document.body.textContent;
+  return (document.body.textContent || "").slice(0, 8000);
 }
 
 /**

@@ -254,42 +254,47 @@ async function generateTailoredAssets() {
       return;
     }
 
-    const developerProfile = config.developerProfile || defaultProfileContext;
+    const developerProfile = (config.developerProfile || defaultProfileContext).trim().slice(0, 4800);
+    const cleanedJobDesc = jobDesc
+      .replace(/\r\n/g, "\n")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, 6000);
+    const jobTitle = (currentJobData && currentJobData.title && currentJobData.title !== "No job scanned yet")
+      ? currentJobData.title
+      : "the open role";
+    const companyName = (currentJobData && currentJobData.company && !currentJobData.company.includes("Click scan"))
+      ? currentJobData.company
+      : "your team";
 
-    showLoading("Generating tailored assets via Groq (Qwen 2.5)...");
+    showLoading("Generating tailored assets via Groq (Qwen)...");
 
-    // Build the exact requested orchestration instruction with enhanced hook cover letter requirements
-    const basePrompt = `You are an elite Tech Recruiter and Senior Software Engineer. Analyze this Job Description [INSERT_JOB_DESC] against this Developer Profile [INSERT_PROFILE]. Generate two distinct JSON properties:
-1. 'coverLetter': A clean, high-impact cover letter. Do NOT include dates, fake addresses, or unnecessary header data. Start directly with a clean salutation and 3 structured paragraphs:
-- Salutation: "Dear [Company Name] Engineering Team," (or "Dear Hiring Team,")
-- Paragraph 1 (Custom Hook Intro): Address the target company by name and immediately capture a technical manager's attention by highlighting their core engineering/architectural challenge based on the job description.
-- Paragraph 2 (High-Signal Technical Body): Demonstrate metrics-driven achievements using real-world engineering integrations (FastAPI, Webhooks, Python asyncio, Supabase RLS, Manifest V3 Chrome Extensions, WebRTC, React/Next.js, TradeLocker API).
-- Paragraph 3 (Closing & Call to Action): Direct, confident call to action. State: "You can explore my interactive portfolio at [YOUR_PORTFOLIO_URL] or view my resume here: [Resume Link]."
-- Sign-off: "Sincerely,\n[YOUR NAME]"
-2. 'resumeBullets': Highly optimized, ATS-targeted bullet points rewritten to echo the exact keywords and performance metrics demanded by the job posting. Choose the top 3 or 4 projects that are most relevant to this job description and assign bullets to them.`;
+    const compiledPrompt = `You are an expert technical recruiter and career strategist writing on behalf of [YOUR NAME].
+Read the ACTUAL Job Description below carefully and respond directly to what THIS specific employer and role need. NEVER output a generic template or force unrelated tools/projects that the job description did not ask for.
 
-    // Replace the placeholders with the actual content
-    let compiledPrompt = basePrompt
-      .replace("[INSERT_JOB_DESC]", jobDesc)
-      .replace("[INSERT_PROFILE]", developerProfile);
+TARGET ROLE: ${jobTitle}
+TARGET COMPANY: ${companyName}
 
-    // Append JSON formatting requirements to ensure reliable extraction
-    compiledPrompt += `\n\nCRITICAL REQUIREMENT: Output your response ONLY as a single valid JSON object containing exactly the keys:
-- 'coverLetter': A string containing the tailored hook cover letter with paragraphs separated by \\n\\n.
-- 'selectedProjects': An array of exactly 3 or 4 project IDs selected from: ['project-recruitment', 'project-trading', 'project-github', 'project-dropshipping', 'project-edtech', 'project-digitalassets', 'project-webrtc'].
-- 'resumeBullets': An object mapping the selected project IDs to an array of 1 or 2 concise, high-signal ATS bullet strings for each (15-25 words max per bullet so the resume fits strictly on 1 page). The total number of bullets across all selected projects must equal exactly 6.
+JOB DESCRIPTION:
+${cleanedJobDesc}
 
-Format:
-{
-  "coverLetter": "...",
-  "selectedProjects": ["project-recruitment", "project-trading", "project-dropshipping"],
-  "resumeBullets": {
-    "project-recruitment": ["bullet 1", "bullet 2"],
-    "project-trading": ["bullet 3", "bullet 4"],
-    "project-dropshipping": ["bullet 5", "bullet 6"]
-  }
-}
-Do not wrap your output in markdown formatting tags (e.g. \`\`\`json). Return the raw JSON block directly. Do not add any text before or after the JSON.`;
+CANDIDATE PROFILE (use ONLY facts, projects, experience, and skills present here — do not invent anything):
+${developerProfile}
+
+TASK:
+Return ONLY a single valid JSON object with these exact 3 keys:
+1. "coverLetter": A natural, job-specific cover letter written specifically for ${jobTitle} at ${companyName}.
+   - Format rules: NO fake dates, NO street addresses, NO subject lines. Start directly with a tailored salutation (e.g., "Dear ${companyName} Team," or "Dear Hiring Manager,").
+   - Paragraph 1: Directly reference the specific role (${jobTitle}), company (${companyName}), and 1-2 concrete responsibilities, goals, or challenges actually stated in the JOB DESCRIPTION above, and state immediately how [YOUR NAME]'s background fits.
+   - Paragraph 2: Highlight ONLY the candidate's projects, work experience, and technologies from CANDIDATE PROFILE that directly match what THIS job description asks for (e.g., if it's frontend/React, focus on React/Next.js/Tailwind/Core Web Vitals; if it's backend/automation/scraping, focus on FastAPI/Python/Asyncio/Webhooks/DOM scraping; if it's mobile, focus on React Native/SQLite/sync; if it's customer support/operations/data entry, focus on Nextvas Client Support, SPES Data Encoding, and workflow efficiency). Mirror the employer's real phrasing and priorities.
+   - Paragraph 3: Concise, confident closing tailored to the role that naturally includes BOTH the candidate's portfolio link ([YOUR_PORTFOLIO_URL]) and the exact placeholder [Resume Link] where the tailored 1-page resume URL will be inserted.
+   - End with:\n\nSincerely,\n[YOUR NAME]
+   - Separate paragraphs with \n\n.
+2. "selectedProjects": An array of 3 or 4 project IDs from ['project-recruitment', 'project-trading', 'project-github', 'project-dropshipping', 'project-edtech', 'project-digitalassets', 'project-webrtc'] that are genuinely MOST relevant to this specific job description.
+3. "resumeBullets": An object mapping each ID in "selectedProjects" to an array of 1 or 2 concise, high-impact ATS bullet strings (15-24 words each so the tailored resume fits strictly on 1 page), rewritten to echo the real keywords and priorities of this JOB DESCRIPTION while staying 100% faithful to the CANDIDATE PROFILE. Total bullets across all selected projects must equal 6.
+
+Output raw JSON only (no markdown fences, no commentary).`;
 
     // Send to background service worker
     chrome.runtime.sendMessage(
@@ -461,20 +466,36 @@ function robustParse(rawText) {
 /**
  * Render the cover letter into the UI
  */
+function ensurePortfolioInCoverLetter(clText) {
+  const portfolioUrl = "[YOUR_PORTFOLIO_URL]";
+  if (!clText || clText.includes(portfolioUrl)) {
+    return clText;
+  }
+  if (/\n\s*Sincerely,/i.test(clText)) {
+    return clText.replace(/(\n\s*Sincerely,)/i, `\n\nPortfolio: ${portfolioUrl}\n$1`);
+  }
+  return `${clText}\n\nPortfolio: ${portfolioUrl}`;
+}
+
 function displayCoverLetter(clText) {
   const container = document.getElementById("output-cover-letter");
   if (!container) return;
-  
+
+  const finalClText = ensurePortfolioInCoverLetter(clText);
+
   // Escape HTML characters to prevent XSS
-  let safeText = clText
+  let safeText = finalClText
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
-  // Convert http/https URLs into interactive clickable hyperlinks
+  // Convert http/https URLs into clickable links while keeping trailing punctuation outside the href
   const urlRegex = /https?:\/\/[^\s<]+/g;
-  const formattedHtml = safeText.replace(urlRegex, (url) => {
-    return `<a href="${url}" target="_blank" style="color: #3b82f6; font-weight: 600; text-decoration: underline;">${url}</a>`;
+  const formattedHtml = safeText.replace(urlRegex, (rawUrl) => {
+    const match = rawUrl.match(/^(.*?)([.,;:!?)]*)$/);
+    const cleanUrl = match ? match[1] : rawUrl;
+    const trailing = match ? match[2] : "";
+    return `<a href="${cleanUrl}" target="_blank" style="color: #3b82f6; font-weight: 600; text-decoration: underline;">${cleanUrl}</a>${trailing}`;
   });
 
   container.innerHTML = formattedHtml;
@@ -525,7 +546,7 @@ function autoCompileAndUploadToDrive(coverLetterText, webAppUrl) {
             console.log("Auto-upload completed! Google Drive Link: ", result.url);
             
             // Search and replace placeholder link in the cover letter
-            const mergedLetter = mergeDriveLinkIntoCoverLetter(coverLetterText, result.url);
+            const mergedLetter = mergeDriveLinkIntoCoverLetter(ensurePortfolioInCoverLetter(coverLetterText), result.url);
             displayCoverLetter(mergedLetter);
             
             alert("Success! 1-page tailored resume uploaded to Google Drive. Link automatically merged into your Cover Letter!");
@@ -889,7 +910,11 @@ function saveApiKey() {
     alert("Please enter a valid Groq API key (starts with gsk_).");
     return;
   }
-  chrome.storage.local.set({ groqApiKey: apiKey }, () => {
+  if (apiKey.startsWith("AIza")) {
+    alert("That looks like a Google Gemini key (starts with AIza). Please get a Groq API key (starts with gsk_) from https://console.groq.com/keys.");
+    return;
+  }
+  chrome.storage.local.set({ groqApiKey: apiKey, geminiApiKey: "" }, () => {
     alert("Groq API Key saved successfully!");
   });
 }
