@@ -277,7 +277,7 @@ async function generateTailoredAssets() {
     compiledPrompt += `\n\nCRITICAL REQUIREMENT: Output your response ONLY as a single valid JSON object containing exactly the keys:
 - 'coverLetter': A string containing the tailored hook cover letter with paragraphs separated by \\n\\n.
 - 'selectedProjects': An array of exactly 3 or 4 project IDs selected from: ['project-recruitment', 'project-trading', 'project-github', 'project-dropshipping', 'project-edtech', 'project-digitalassets', 'project-webrtc'].
-- 'resumeBullets': An object mapping the selected project IDs to an array of 1 or 2 tailored bullet strings for each. The total number of bullets across all selected projects must equal exactly 6.
+- 'resumeBullets': An object mapping the selected project IDs to an array of 1 or 2 concise, high-signal ATS bullet strings for each (15-25 words max per bullet so the resume fits strictly on 1 page). The total number of bullets across all selected projects must equal exactly 6.
 
 Format:
 {
@@ -484,32 +484,13 @@ function displayCoverLetter(clText) {
  * Automate PDF compilation into a Blob and POST it to Google Apps Script
  */
 function autoCompileAndUploadToDrive(coverLetterText, webAppUrl) {
-  showLoading("Uploading tailored PDF to Google Drive...");
+  showLoading("Uploading 1-page PDF to Google Drive...");
 
   const htmlToCompile = tailoredResumeHtml || resumeTemplate;
-  const sandbox = document.getElementById("hidden-resume-sandbox");
-  sandbox.innerHTML = htmlToCompile;
-
-  const targetElement = sandbox.querySelector(".resume-container") || sandbox;
   const filename = "Resume.pdf";
 
-      const options = {
-        margin: [0.3, 0.35, 0.3, 0.35],
-        filename: filename,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2.0, useCORS: true, letterRendering: true, scrollX: 0, scrollY: 0 },
-        jsPDF: { unit: "in", format: "letter", orientation: "portrait" },
-        pagebreak: { mode: ["avoid-all", "css", "legacy"] }
-      };
-
-  // output('blob') renders the compilation directly into memory
-  html2pdf()
-    .set(options)
-    .from(targetElement)
-    .output("blob")
+  compileSinglePagePdfBlob(htmlToCompile, filename)
     .then((pdfBlob) => {
-      sandbox.innerHTML = ""; // Clear sandbox
-      
       // Convert PDF Blob to Base64 string for JSON transit
       const reader = new FileReader();
       reader.readAsDataURL(pdfBlob);
@@ -547,7 +528,7 @@ function autoCompileAndUploadToDrive(coverLetterText, webAppUrl) {
             const mergedLetter = mergeDriveLinkIntoCoverLetter(coverLetterText, result.url);
             displayCoverLetter(mergedLetter);
             
-            alert("Success! Tailored resume uploaded to Google Drive. Link automatically merged into your Cover Letter!");
+            alert("Success! 1-page tailored resume uploaded to Google Drive. Link automatically merged into your Cover Letter!");
           } else {
             console.error("Apps Script reported error:", result.error);
             alert(`Drive Upload error: ${result.error}. Cover letter generated with default placeholder.`);
@@ -564,7 +545,6 @@ function autoCompileAndUploadToDrive(coverLetterText, webAppUrl) {
     })
     .catch((pdfErr) => {
       hideLoading();
-      sandbox.innerHTML = "";
       console.error("PDF Blob generation failed:", pdfErr);
       alert("Resume compiled but PDF generation failed. Cover letter generated with default placeholder.");
       displayCoverLetter(coverLetterText);
@@ -621,20 +601,22 @@ function tailorResumeTemplate(bullets, selectedProjects) {
   ];
 
   // If selectedProjects is provided and has items, hide the others and inject bullets
-  if (selectedProjects && Array.isArray(selectedProjects) && selectedProjects.length > 0) {
+  const cappedProjects = Array.isArray(selectedProjects) ? selectedProjects.slice(0, 4) : [];
+  if (cappedProjects.length > 0) {
     allProjectIds.forEach((projId) => {
       const projEl = doc.getElementById(projId);
       if (projEl) {
-        if (selectedProjects.includes(projId)) {
+        if (cappedProjects.includes(projId)) {
           // Show project
           projEl.style.display = "block";
           
-          // Inject custom bullets if provided
+          // Inject custom bullets if provided (max 2 per project for single-page fit)
           const projectBullets = bullets[projId];
           if (projectBullets && Array.isArray(projectBullets)) {
             const bulletContainer = projEl.querySelector(".bullets");
             if (bulletContainer) {
               bulletContainer.innerHTML = projectBullets
+                .slice(0, 2)
                 .map(b => `<li>${b}</li>`)
                 .join("");
             }
@@ -725,72 +707,168 @@ function copyCoverLetter() {
 /**
  * Trigger html2pdf compilation and download to disk
  */
+/**
+ * Render HTML into hidden sandbox, enforce single-page fit, and compile a 1-page PDF Blob.
+ */
+function compileSinglePagePdfBlob(htmlString, filename) {
+  return new Promise((resolve, reject) => {
+    const sandbox = document.getElementById("hidden-resume-sandbox");
+    if (!sandbox) {
+      reject(new Error("Resume sandbox element not found."));
+      return;
+    }
+
+    if (typeof html2pdf !== "function") {
+      reject(new Error("html2pdf library is not loaded properly."));
+      return;
+    }
+
+    // Parse full HTML document cleanly so resume styles don't leak into the side panel UI
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(htmlString, "text/html");
+    const styleTags = Array.from(doc.querySelectorAll("style"))
+      .map(s => s.textContent.replace(/(^|\})\s*body\s*\{/gm, "$1 #hidden-resume-sandbox .resume-root {"))
+      .join("\n");
+
+    const containerEl = doc.querySelector(".resume-container");
+    const innerMarkup = containerEl ? containerEl.outerHTML : doc.body.innerHTML;
+
+    sandbox.innerHTML = `<style>${styleTags}</style><div class="resume-root">${innerMarkup}</div>`;
+
+    setTimeout(() => {
+      try {
+        const targetElement = sandbox.querySelector(".resume-container") || sandbox.querySelector(".resume-root") || sandbox;
+
+        // Enforce strict 1-page fit for Letter (7.8in x 10.4in printable area at 780px width => <= 1010px)
+        fitElementToSinglePage(targetElement, 1010);
+
+        const options = {
+          margin: [0.3, 0.35, 0.3, 0.35],
+          filename: filename,
+          image: { type: "jpeg", quality: 0.98 },
+          enableLinks: true,
+          html2canvas: { scale: 2.0, useCORS: true, letterRendering: true, scrollX: 0, scrollY: 0 },
+          jsPDF: { unit: "in", format: "letter", orientation: "portrait" },
+          pagebreak: { mode: ["avoid-all", "css", "legacy"] }
+        };
+
+        html2pdf()
+          .set(options)
+          .from(targetElement)
+          .toPdf()
+          .get("pdf")
+          .then((pdf) => {
+            // Hard clamp: delete any trailing blank overflow page so PDF is guaranteed to be 1 page
+            while (pdf.internal.getNumberOfPages() > 1) {
+              pdf.deletePage(pdf.internal.getNumberOfPages());
+            }
+            const blob = pdf.output("blob");
+            sandbox.innerHTML = "";
+            resolve(blob);
+          })
+          .catch((err) => {
+            sandbox.innerHTML = "";
+            reject(err);
+          });
+      } catch (err) {
+        sandbox.innerHTML = "";
+        reject(err);
+      }
+    }, 150);
+  });
+}
+
+/**
+ * Progressively compact spacing, cap visible projects, and tighten typography
+ * until targetElement fits comfortably within maxHeightPx (1 Letter page).
+ */
+function fitElementToSinglePage(targetElement, maxHeightPx) {
+  if (!targetElement) return;
+
+  // Step 1: If more than 4 projects are visible (e.g., untailored download), hide extras beyond top 4
+  const visibleProjects = Array.from(targetElement.querySelectorAll(".project-item"))
+    .filter(el => el.style.display !== "none");
+  if (targetElement.scrollHeight > maxHeightPx && visibleProjects.length > 4) {
+    visibleProjects.slice(4).forEach(el => {
+      el.style.display = "none";
+    });
+  }
+
+  if (targetElement.scrollHeight <= maxHeightPx) return;
+
+  // Step 2: Progressive spacing & typography compaction (keeps clickable link coordinates exact)
+  const compactionSteps = [
+    { lineHeight: "1.25", fontSize: "8.5pt", sectionMt: "7px", sectionMb: "4px", itemMb: "5px", liMb: "1px", liFs: "8.3pt" },
+    { lineHeight: "1.20", fontSize: "8.1pt", sectionMt: "5px", sectionMb: "3px", itemMb: "4px", liMb: "1px", liFs: "7.9pt" },
+    { lineHeight: "1.16", fontSize: "7.7pt", sectionMt: "4px", sectionMb: "2px", itemMb: "3px", liMb: "0.5px", liFs: "7.6pt" }
+  ];
+
+  for (const step of compactionSteps) {
+    const root = targetElement.closest(".resume-root") || targetElement;
+    root.style.lineHeight = step.lineHeight;
+    root.style.fontSize = step.fontSize;
+
+    targetElement.querySelectorAll(".section-title").forEach(el => {
+      el.style.marginTop = step.sectionMt;
+      el.style.marginBottom = step.sectionMb;
+    });
+    targetElement.querySelectorAll(".project-item, .work-item").forEach(el => {
+      el.style.marginBottom = step.itemMb;
+    });
+    targetElement.querySelectorAll(".bullets li").forEach(el => {
+      el.style.marginBottom = step.liMb;
+      el.style.fontSize = step.liFs;
+    });
+
+    if (targetElement.scrollHeight <= maxHeightPx) return;
+  }
+
+  // Step 3: If still overflowing with 4 projects, hide the 4th project as last-resort single-page guard
+  const remainingProjects = Array.from(targetElement.querySelectorAll(".project-item"))
+    .filter(el => el.style.display !== "none");
+  if (targetElement.scrollHeight > maxHeightPx && remainingProjects.length > 3) {
+    remainingProjects[remainingProjects.length - 1].style.display = "none";
+  }
+}
+
+/**
+ * Trigger html2pdf compilation and download to disk
+ */
 function downloadPDF() {
   const htmlToCompile = tailoredResumeHtml || resumeTemplate;
-  const sandbox = document.getElementById("hidden-resume-sandbox");
-  sandbox.innerHTML = htmlToCompile;
+  const filename = "Resume.pdf";
 
-  showLoading("Compiling PDF Resume...");
+  showLoading("Compiling 1-Page PDF Resume...");
 
-  setTimeout(() => {
-    try {
-      const targetElement = sandbox.querySelector(".resume-container") || sandbox;
-      const filename = "Resume.pdf";
+  compileSinglePagePdfBlob(htmlToCompile, filename)
+    .then((blob) => {
+      const blobUrl = URL.createObjectURL(blob);
 
-      const options = {
-        margin: [0.3, 0.35, 0.3, 0.35],
-        filename: filename,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2.0, useCORS: true, letterRendering: true, scrollX: 0, scrollY: 0 },
-        jsPDF: { unit: "in", format: "letter", orientation: "portrait" },
-        pagebreak: { mode: ["avoid-all", "css", "legacy"] }
-      };
-
-      if (typeof html2pdf !== "function") {
-        throw new Error("html2pdf library is not loaded properly.");
-      }
-
-      // Generate PDF blob and trigger chrome.downloads API
-      html2pdf()
-        .set(options)
-        .from(targetElement)
-        .outputPdf("blob")
-        .then((blob) => {
-          const blobUrl = URL.createObjectURL(blob);
-
-          if (chrome && chrome.downloads && chrome.downloads.download) {
-            chrome.downloads.download(
-              {
-                url: blobUrl,
-                filename: filename,
-                saveAs: true
-              },
-              (downloadId) => {
-                hideLoading();
-                sandbox.innerHTML = "";
-                if (chrome.runtime.lastError) {
-                  console.warn("chrome.downloads fallback:", chrome.runtime.lastError);
-                  triggerAnchorDownload(blobUrl, filename);
-                }
-              }
-            );
-          } else {
-            triggerAnchorDownload(blobUrl, filename);
+      if (chrome && chrome.downloads && chrome.downloads.download) {
+        chrome.downloads.download(
+          {
+            url: blobUrl,
+            filename: filename,
+            saveAs: true
+          },
+          (downloadId) => {
             hideLoading();
-            sandbox.innerHTML = "";
+            if (chrome.runtime.lastError) {
+              console.warn("chrome.downloads fallback:", chrome.runtime.lastError);
+              triggerAnchorDownload(blobUrl, filename);
+            }
           }
-        })
-        .catch((err) => {
-          hideLoading();
-          console.error("PDF Compilation error:", err);
-          alert(`PDF Compilation failed: ${err.message || err}`);
-        });
-    } catch (err) {
+        );
+      } else {
+        triggerAnchorDownload(blobUrl, filename);
+        hideLoading();
+      }
+    })
+    .catch((err) => {
       hideLoading();
-      console.error("PDF Setup error:", err);
-      alert(`PDF Setup failed: ${err.message || err}`);
-    }
-  }, 150);
+      console.error("PDF Compilation error:", err);
+      alert(`PDF Compilation failed: ${err.message || err}`);
+    });
 }
 
 function triggerAnchorDownload(blobUrl, filename) {

@@ -11,27 +11,27 @@ export const resumeTemplate = `
     body {
       font-family: Arial, Helvetica, sans-serif;
       color: #1a1a1a;
-      line-height: 1.4;
+      line-height: 1.32;
       margin: 0;
       padding: 0;
-      font-size: 9.5pt;
+      font-size: 9pt;
     }
     .resume-container {
       width: 100%;
-      max-width: 800px;
+      max-width: 780px;
       margin: 0 auto;
-      padding: 24px 36px;
+      padding: 18px 28px;
       box-sizing: border-box;
     }
     
     /* Header Section */
     .header {
       text-align: center;
-      margin-bottom: 10px;
+      margin-bottom: 7px;
     }
     .header h1 {
       margin: 0 0 4px 0;
-      font-size: 21pt;
+      font-size: 19pt;
       color: #0f2d59; /* Classic deep blue */
       text-transform: uppercase;
       letter-spacing: 0.5px;
@@ -55,14 +55,14 @@ export const resumeTemplate = `
     
     /* Section Headings */
     .section-title {
-      font-size: 11pt;
+      font-size: 10.2pt;
       font-weight: bold;
       color: #0f2d59;
-      border-bottom: 2px solid #0f2d59;
+      border-bottom: 1.5px solid #0f2d59;
       text-transform: uppercase;
-      margin-top: 12px;
-      margin-bottom: 6px;
-      padding-bottom: 2px;
+      margin-top: 9px;
+      margin-bottom: 5px;
+      padding-bottom: 1.5px;
       letter-spacing: 0.5px;
       page-break-after: avoid;
       break-after: avoid;
@@ -86,7 +86,7 @@ export const resumeTemplate = `
     
     /* Projects/Experience Grouping */
     .project-item {
-      margin-bottom: 9px;
+      margin-bottom: 7px;
       page-break-inside: avoid;
       break-inside: avoid;
     }
@@ -111,14 +111,14 @@ export const resumeTemplate = `
       padding-left: 18px;
     }
     .bullets li {
-      margin-bottom: 2px;
-      font-size: 9pt;
+      margin-bottom: 1.5px;
+      font-size: 8.7pt;
       color: #222222;
     }
     
     /* Work Experience Item */
     .work-item {
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       page-break-inside: avoid;
       break-inside: avoid;
     }
