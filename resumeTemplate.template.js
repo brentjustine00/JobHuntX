@@ -17,6 +17,7 @@ export const resumeTemplate = `
       font-size: 9pt;
     }
     .resume-container {
+      color: #1a1a1a;
       width: 100%;
       max-width: 780px;
       margin: 0 auto;
@@ -38,12 +39,12 @@ export const resumeTemplate = `
       font-weight: bold;
     }
     .header-links {
-      font-size: 9pt;
+      font-size: 8.4pt;
       color: #333333;
       margin: 2px 0;
     }
     .header-links span {
-      margin: 0 5px;
+      margin: 0 3px;
     }
     .header-links a {
       color: #0f2d59;
@@ -79,6 +80,7 @@ export const resumeTemplate = `
     }
     .skills-line {
       font-size: 9pt;
+      color: #1a1a1a;
     }
     .skills-line strong {
       color: #1a1a1a;
@@ -139,6 +141,7 @@ export const resumeTemplate = `
     
     /* Education */
     .education-item {
+      color: #1a1a1a;
       display: flex;
       justify-content: space-between;
       font-size: 9pt;
